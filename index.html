@@ -664,7 +664,7 @@
 // без логина, сразу после жёсткой перезагрузки), и в шапке после входа. Единственный надёжный
 // способ на глаз убедиться, что открытая страница -- это действительно последняя версия, а не
 // закэшированная браузером/GitHub Pages старая копия, без необходимости лезть в DevTools.
-const APP_VERSION = '2026-08-08.85';
+const APP_VERSION = '2026-08-08.86';
 // orders/prices/config/settings map to real, separate Drive folders now (see ensureDataFolders):
 // Заявки only ever contains order records; Прайсы is untouched; Долг продавца (sellerPayments) got
 // its own new folder instead of living inside the orders file; Настройки (statuses + the
@@ -2783,6 +2783,15 @@ function trendHtml(current, previous){
   const up = pct >= 0;
   return `<span class="trend" style="color:${up?'var(--success)':'var(--danger)'};">${up?'▲':'▼'} ${Math.abs(pct).toFixed(0)}% к пред. неделе</span>`;
 }
+// Статус «Подтверждена»: по id 'confirmed' или по названию, начинающемуся с «подтвержд» (учитывает переименования).
+function isConfirmedStatus(o){
+  if(o.statusId === 'confirmed') return true;
+  const st = STATE.statuses.find(x=>x.id===o.statusId);
+  return !!(st && /^\s*подтвержд/i.test(st.label||''));
+}
+function confirmedBlockHtml(m, title, trendSum){
+  return `<div class="stat" style="border-color:#8b5cf6;background:#faf5ff;"><div class="n">${fmtMoneyInt(m.confirmedSum)} ₽${trendSum||''}</div><div class="l" style="color:#6d28d9;font-weight:600;">${title}</div><div class="l">${m.confirmedCount} ${m.confirmedCount%10===1&&m.confirmedCount%100!==11?'заявка':((m.confirmedCount%10>=2&&m.confirmedCount%10<=4&&(m.confirmedCount%100<10||m.confirmedCount%100>=20))?'заявки':'заявок')} в статусе «Подтверждена»</div></div>`;
+}
 function weekMetrics(start, end){
   const orders = STATE.orders.filter(o=>o.orderDate && o.orderDate>=start && o.orderDate<=end && !isStatsExcluded(o));
   const count = orders.length;
@@ -2797,7 +2806,9 @@ function weekMetrics(start, end){
   // везде остальные.
   const paidOrDone = orders.filter(o=>isPaidLikeStatus(o) || isDealDoneStatus(o));
   const placementSum = paidOrDone.reduce((a,o)=>a+(orderPlacement(o)||0),0);
-  return { count, sum, paidCount, paidSum, placementSum };
+  const conf = orders.filter(isConfirmedStatus);
+  const confirmedCount = conf.length, confirmedSum = conf.reduce((a,o)=>a+(orderTotalPrice(o)||0),0);
+  return { count, sum, paidCount, paidSum, placementSum, confirmedCount, confirmedSum };
 }
 function renderOrderStats(){
   const el = document.getElementById('orderStats');
@@ -2850,7 +2861,8 @@ function renderOrderStats(){
     <div class="stat"><div class="n">${fmtMoneyInt(cur.sum)} ₽${trendHtml(cur.sum, prev.sum)}</div><div class="l">Сумма за неделю</div></div>
     <div class="stat"><div class="n">${cur.paidCount}${trendHtml(cur.paidCount, prev.paidCount)}</div><div class="l">Оплачено за неделю</div></div>
     <div class="stat"><div class="n">${fmtMoneyInt(cur.paidSum)} ₽${trendHtml(cur.paidSum, prev.paidSum)}</div><div class="l">Сумма оплаченных за неделю</div></div>
-    <div class="stat"><div class="n">${fmtMoneyInt(cur.placementSum)} ₽</div><div class="l">Стоимость размещения (оплачено + завершено)</div></div>`;
+    <div class="stat"><div class="n">${fmtMoneyInt(cur.placementSum)} ₽</div><div class="l">Стоимость размещения (оплачено + завершено)</div></div>
+    ${confirmedBlockHtml(cur, 'Подтверждено за неделю', trendHtml(cur.confirmedSum, prev.confirmedSum))}`;
 
   // Отдельный произвольный период (например, месяц целиком) -- независим от недельного среза выше,
   // выбирается через обычные <input type="date"> (открывают нативный календарь браузера) плюс
@@ -2875,7 +2887,8 @@ function renderOrderStats(){
       <div class="stat"><div class="n">${fmtMoneyInt(custom.sum)} ₽</div><div class="l">Сумма за период</div></div>
       <div class="stat"><div class="n">${custom.paidCount}</div><div class="l">Оплачено за период</div></div>
       <div class="stat"><div class="n">${fmtMoneyInt(custom.paidSum)} ₽</div><div class="l">Сумма оплаченных за период</div></div>
-      <div class="stat"><div class="n">${fmtMoneyInt(custom.placementSum)} ₽</div><div class="l">Стоимость размещения за период</div></div>`;
+      <div class="stat"><div class="n">${fmtMoneyInt(custom.placementSum)} ₽</div><div class="l">Стоимость размещения за период</div></div>
+      ${confirmedBlockHtml(custom, 'Подтверждено за период')}`;
   }
   el.innerHTML = cards;
 }
