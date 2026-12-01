@@ -611,6 +611,7 @@
           </div>
         </div>
       </div>
+      <label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;"><input type="checkbox" id="reportWithDelivery" checked onchange="onReportDeliveryToggle(this.checked)"> с доставкой <span class="hint">(доставка входит в «Сумму чека» и «Логистику»; без галочки — исключается из обоих столбцов и выгрузки)</span></label>
       <div id="reportSalesGrid"></div>
       <div id="reportSalesTotals"></div>
       <div class="btn-row">
@@ -664,7 +665,7 @@
 // без логина, сразу после жёсткой перезагрузки), и в шапке после входа. Единственный надёжный
 // способ на глаз убедиться, что открытая страница -- это действительно последняя версия, а не
 // закэшированная браузером/GitHub Pages старая копия, без необходимости лезть в DevTools.
-const APP_VERSION = '2026-08-08.86';
+const APP_VERSION = '2026-08-08.87';
 // orders/prices/config/settings map to real, separate Drive folders now (see ensureDataFolders):
 // Заявки only ever contains order records; Прайсы is untouched; Долг продавца (sellerPayments) got
 // its own new folder instead of living inside the orders file; Настройки (statuses + the
@@ -2958,7 +2959,7 @@ function orderSlices(o){
     const deliveryKnown = g.includesPrimary && o.delivery!=null;
     const delivery = g.includesPrimary ? (Number(o.delivery)||0) : 0;
     return Object.assign(g, {
-      price, cc, logistics, derived, placement,
+      price, cc, logistics, derived, placement, delivery,
       sellerReceived: (cc!=null && placement!=null) ? round2(cc + placement) : null,
       receipt: (price!=null || deliveryKnown) ? round2((price||0) + delivery) : null,
       logisticsWithDelivery: (logistics!=null || deliveryKnown) ? round2((logistics||0) + delivery) : null,
@@ -3738,6 +3739,7 @@ window.viewOrderDetails = function(id){
     </h3>
     <table class="preview">
       <tr><th>Номер заявки</th><td>${escapeHtml(o.orderNumber||'—')}</td></tr>
+      <tr><th>Источник</th><td>${escapeHtml(o.leadSource||'—')}</td></tr>
       <tr><th>Товары (артикулы)</th><td>${escapeHtml(orderArticlesList(o).join(', '))||'—'}</td></tr>
       <tr><th>Ссылка на товар</th><td>
         <div style="display:flex; gap:6px; align-items:center;">
@@ -4652,7 +4654,7 @@ function exportOrders(fmt){
     // если товаров несколько.
     const row = {
       '№ заявки': o.orderNumber, 'Дата заявки': o.orderDate, Клиент: o.clientName, Телефон: o.phone, Email: o.email,
-      Статус: statusOf(o.statusId).label, Сумма: orderTotalPrice(o), 'Доставка, ₽': o.delivery, 'СС, ₽': orderTotalCC(o), 'Логистика, ₽': orderTotalLogistics(o), 'Допродажа, ₽': sumItemsFieldOrNull((o.extraItems||[]).filter(it=>it.upsell), 'price'),
+      Статус: statusOf(o.statusId).label, Источник: o.leadSource || '', Сумма: orderTotalPrice(o), 'Доставка, ₽': o.delivery, 'СС, ₽': orderTotalCC(o), 'Логистика, ₽': orderTotalLogistics(o), 'Допродажа, ₽': sumItemsFieldOrNull((o.extraItems||[]).filter(it=>it.upsell), 'price'),
     };
     if(isAdmin) row['Размещение, ₽'] = orderPlacement(o);
     Object.assign(row, {
@@ -4695,6 +4697,13 @@ function safeJsonParse(s){ if(!s) return {}; try { return JSON.parse(s); } catch
 // Bitrix highload-block "export to Excel" actually produces an HTML table saved with an .xls
 // extension (not a real binary workbook), with UF_BODY/UF_SELLER holding JSON blobs. Parsing it
 // as HTML (rather than via SheetJS) is the reliable way to read it.
+// Источник заявки: необязательная колонка выгрузки; ищем любой заголовок со словом «источник»/«source».
+function isSourceHeader(h){ return /источник|source/i.test(String(h||'')); }
+function pickSourceFromRow(idx, cells){
+  const keys = Object.keys(idx).filter(isSourceHeader);
+  for(const k of keys){ const v = (cells[idx[k]]||'').trim(); if(v) return v; }
+  return '';
+}
 function parseBitrixOrdersHtml(text){
   const doc = new DOMParser().parseFromString(text, 'text/html');
   const trs = Array.from(doc.querySelectorAll('table tr'));
@@ -4720,7 +4729,7 @@ function parseBitrixOrdersHtml(text){
       bitrixId, orderNumber: bitrixId, article: get('UF_ARTICUL'),
       inn: get('UF_INN') || seller.inn || '', orderDate: convertDMYtoISO(get('UF_DATE')),
       clientName: body.name || '', phone: body.phone || '', address: body.address || '', comment: body.comment || '',
-      email: body.email || '',
+      email: body.email || '', leadSource: pickSourceFromRow(idx, cells),
       contragent, price: (price!=null && !isNaN(price)) ? price : null,
     });
   }
@@ -4779,6 +4788,7 @@ function parseResellOrdersXlsx(buf){
       // "Ссылка на товар" -- необязательная колонка (в старых выгрузках её нет), поэтому не входит в
       // required выше; кладётся в поле заявки link ("Ссылка на товар" в карточке).
       link: r['Ссылка на товар']!=null ? String(r['Ссылка на товар']).trim() : '',
+      leadSource: (()=>{ const k = Object.keys(r).find(h=>isSourceHeader(h) && r[h]!=null && String(r[h]).trim()); return k ? String(r[k]).trim() : ''; })(),
     };
   }).filter(r=>r.bitrixId);
 }
@@ -4835,7 +4845,7 @@ async function importOrdersRows(rows){
   // номером уже существует -- пропускаем эту строку". String(...) на случай если где-то номер
   // хранится как число, а где-то как строка -- иначе Set не считает их совпадающими.
   const existingNumbers = new Set(STATE.orders.map(o=>o.orderNumber).filter(Boolean).map(String));
-  let added = 0, skipped = 0, linksFilled = 0;
+  let added = 0, skipped = 0, linksFilled = 0, sourcesFilled = 0;
   const now = new Date().toISOString();
   const newOrders = [];
   const existingByNumber = new Map(STATE.orders.filter(o=>o.orderNumber).map(o=>[String(o.orderNumber), o]));
@@ -4846,13 +4856,15 @@ async function importOrdersRows(rows){
       // (ранние импорты шли без ссылок). Непустую ссылку никогда не перезаписываем.
       const ex = existingByNumber.get(String(r.orderNumber));
       if(ex && r.link && !String(ex.link||'').trim()){ ex.link = r.link; ex.updatedAt = now; linksFilled++; }
+      // Ретроспективно: источник дозаполняется у существующих заявок при повторной загрузке файла.
+      if(ex && r.leadSource && !String(ex.leadSource||'').trim()){ ex.leadSource = r.leadSource; ex.updatedAt = now; sourcesFilled++; }
       return;
     }
     const order = {
       id: uuid(), bitrixId: r.bitrixId, orderNumber: r.orderNumber,
       orderDate: r.orderDate || todayStr(), contragent: r.contragent, inn: r.inn,
       clientName: r.clientName, phone: r.phone, email: r.email || '',
-      price: r.price, cc: null, logistics: null, delivery: null, link: r.link || '', article: r.article,
+      price: r.price, cc: null, logistics: null, delivery: null, link: r.link || '', leadSource: r.leadSource || '', article: r.article,
       address: r.address, comment: r.comment, managerComment: '', serialNumber: '', placementOverride: null, contactAt: null, deliveryAt: null, callHandledAt: null, extraItems: [],
       statusId, source: 'import', createdAt: now, updatedAt: now,
     };
@@ -4866,7 +4878,7 @@ async function importOrdersRows(rows){
     await autofillOrdersCC(newOrders);
     await autofillOrdersLogistics(newOrders);
   }
-  hint.textContent = `Готово: добавлено ${added}, пропущено (уже есть в CRM) ${skipped}.` + (linksFilled ? ` Дозаполнено ссылок у существующих заявок: ${linksFilled}.` : '');
+  hint.textContent = `Готово: добавлено ${added}, пропущено (уже есть в CRM) ${skipped}.` + (linksFilled ? ` Дозаполнено ссылок у существующих заявок: ${linksFilled}.` : '') + (sourcesFilled ? ` Дозаполнено источников: ${sourcesFilled}.` : '');
   toast(`Импортировано заявок: ${added}${skipped?(', пропущено: '+skipped):''}`, 'ok');
   renderOrderStats(); renderOrdersGrid();
   try { await saveState(); } catch(e){ toast('Заявки импортированы локально, но не сохранились на Диск: ' + e.message, 'err'); }
@@ -5271,6 +5283,8 @@ function reportLogistics(o){
 // выбраны ВСЕ селлеры заявки -- суммы по всем товарам в одной строке; если только часть -- только
 // экономика товаров выбранных селлеров (доставка относится к селлеру заявки). Для заявки с одним
 // селлером это ровно прежние значения.
+let REPORT_WITH_DELIVERY = true;
+window.onReportDeliveryToggle = function(on){ REPORT_WITH_DELIVERY = !!on; renderSalesReportGrid(); };
 function reportRow(o){
   const slices = orderSlices(o).filter(s=>!REPORT_CONTRAGENT_FILTER || REPORT_CONTRAGENT_FILTER.has(s.sellerName || REPORT_NO_CONTRAGENT));
   const nullableSum = key => {
@@ -5279,9 +5293,9 @@ function reportRow(o){
   };
   return {
     slices,
-    receipt: nullableSum('receipt'),
+    receipt: REPORT_WITH_DELIVERY ? nullableSum('receipt') : nullableSum('price'),
     cc: nullableSum('cc'),
-    logistics: nullableSum('logisticsWithDelivery'),
+    logistics: REPORT_WITH_DELIVERY ? nullableSum('logisticsWithDelivery') : nullableSum('logistics'),
     placement: sumSlicesOrNull(slices, 'placement'),
     sellerReceived: sumSlicesOrNull(slices, 'sellerReceived'),
     articles: slices.flatMap(s=>s.items.map(it=>it.article).filter(Boolean)),
