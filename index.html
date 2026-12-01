@@ -601,17 +601,15 @@
         <label>Продавец</label>
         <div id="reportContragentFilter" class="btn-row" style="flex-wrap:wrap; align-items:center;"></div>
       </div>
-      <div class="grid-3" style="margin-bottom:10px;">
-        <div class="field"><label>Дата заявки с</label><input type="date" id="reportDateFrom"></div>
-        <div class="field"><label>Дата заявки по</label><input type="date" id="reportDateTo"></div>
-        <div class="field"><label>&nbsp;</label>
-          <div class="btn-row">
-            <button class="btn" onclick="applyReportDateFilter()">Применить</button>
-            <button class="btn secondary" onclick="resetReportDateFilter()">Сбросить</button>
-          </div>
+      <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">
+        <div class="field" style="margin:0;"><label>Дата заявки с</label><input type="date" id="reportDateFrom"></div>
+        <div class="field" style="margin:0;"><label>Дата заявки по</label><input type="date" id="reportDateTo"></div>
+        <label style="display:flex;align-items:center;gap:6px;height:36px;margin:0;white-space:nowrap;" title="Доставка входит в «Сумму чека» и «Логистику»; без галочки — исключается из обоих столбцов и выгрузки"><input type="checkbox" id="reportWithDelivery" checked onchange="onReportDeliveryToggle(this.checked)" style="width:auto;margin:0;"> с доставкой</label>
+        <div class="btn-row" style="margin:0;">
+          <button class="btn" onclick="applyReportDateFilter()">Применить</button>
+          <button class="btn secondary" onclick="resetReportDateFilter()">Сбросить</button>
         </div>
       </div>
-      <label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;"><input type="checkbox" id="reportWithDelivery" checked onchange="onReportDeliveryToggle(this.checked)"> с доставкой <span class="hint">(доставка входит в «Сумму чека» и «Логистику»; без галочки — исключается из обоих столбцов и выгрузки)</span></label>
       <div id="reportSalesGrid"></div>
       <div id="reportSalesTotals"></div>
       <div class="btn-row">
@@ -665,7 +663,7 @@
 // без логина, сразу после жёсткой перезагрузки), и в шапке после входа. Единственный надёжный
 // способ на глаз убедиться, что открытая страница -- это действительно последняя версия, а не
 // закэшированная браузером/GitHub Pages старая копия, без необходимости лезть в DevTools.
-const APP_VERSION = '2026-08-08.87';
+const APP_VERSION = '2026-08-08.88';
 // orders/prices/config/settings map to real, separate Drive folders now (see ensureDataFolders):
 // Заявки only ever contains order records; Прайсы is untouched; Долг продавца (sellerPayments) got
 // its own new folder instead of living inside the orders file; Настройки (statuses + the
